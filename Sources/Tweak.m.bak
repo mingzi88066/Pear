@@ -1,0 +1,41 @@
+// SPDX-License-Identifier: MIT
+// Pear — diagnostics: dump Swift class metadata (vtable) at runtime.
+#import <UIKit/UIKit.h>
+#import <os/log.h>
+#import <objc/runtime.h>
+#import <stdarg.h>
+#import <string.h>
+#import <stdio.h>
+#import <stdint.h>
+#import <mach-o/dyld.h>
+
+static os_log_t TweakLog(void) {
+    static os_log_t log;
+    static dispatch_once_t once;
+    dispatch_once(&once, ^{ log = os_log_create(APELIN_PACKAGE_ID, "tweak"); });
+    return log;
+}
+static void Logf(const char *fmt, ...) {
+    char line[512]; va_list ap; va_start(ap, fmt);
+    vsnprintf(line, sizeof(line), fmt, ap); va_end(ap);
+    os_log(TweakLog(), "DIAG %{public}s", line);
+}
+static void DumpWords(Class c, const char *name) {
+    if (!c) { Logf("missing %s", name); return; }
+    const uintptr_t *p = (const uintptr_t *)(__bridge void *)c;
+    Logf("meta %s at %p", name, (__bridge void *)c);
+    for (int i = 0; i < 64; i++) {
+        uintptr_t v = p[i];
+        Logf("  +0x%03x = 0x%lx", i * 8, (unsigned long)v);
+    }
+}
+__attribute__((constructor)) static void TweakInitialize(void) {
+    os_log(TweakLog(), "ApelinLoaded %{public}s in %{public}s", APELIN_BUILD_ID, getprogname());
+    if (objc_getClass("SpringBoard")) return;
+    if (strcmp(getprogname(), "创维智慧云") != 0) return;
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        DumpWords(objc_getClass("_TtC15创维智慧云24SPCInterstitialAdManager"), "InterstitialAdManager");
+        DumpWords(objc_getClass("_TtC15创维智慧云14SPCAdPopupGate"), "AdPopupGate");
+        Logf("done");
+    });
+}

@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: MIT
+// Pear — 去广告（创维智慧云 com.skyworthdigital.picamera）
+#import <UIKit/UIKit.h>
+#import <os/log.h>
+#import <objc/runtime.h>
+#import <stdarg.h>
+#import <string.h>
+#import <stdio.h>
+#import <stdint.h>
+#import <substrate.h>
+
+static os_log_t TweakLog(void) {
+    static os_log_t log; static dispatch_once_t once;
+    dispatch_once(&once, ^{ log = os_log_create(APELIN_PACKAGE_ID, "tweak"); });
+    return log;
+}
+static int gBanner, gSplash, gInter, gPopup;
+
+@interface NSObject (PearAdHooks)
+- (id)pear_loadBannerAd:(id)arg1;
+- (id)pear_loadSplash:(id)arg1 andHandler:(id)arg2;
+- (id)pear_loadInterstitialAd:(id)arg1;
+- (id)pear_showAd:(id)arg1 toWindow:(id)arg2 bottomView:(id)arg3;
+- (id)pear_showSplashAdInWindow:(id)arg1 parameter:(id)arg2;
+- (void)pear_onSplashAdShow:(id)arg1 andAdData:(id)arg2;
+- (id)pear_loadAd;
+- (id)pear_loadAdWithToken:(id)arg1;
+- (id)pear_showAdToWindow:(id)arg1 bottomView:(id)arg2;
+- (id)pear_loadAdFromServerWithSplashAd:(id)arg1;
+@end
+
+@implementation NSObject (PearAdHooks)
+- (id)pear_loadBannerAd:(id)arg1 { if (gBanner) { os_log(TweakLog(), "BLOCK banner load in %{public}s", class_getName(self.class)); return nil; } return [self pear_loadBannerAd:arg1]; }
+- (id)pear_loadSplash:(id)arg1 andHandler:(id)arg2 { if (gSplash) { os_log(TweakLog(), "BLOCK splash load in %{public}s", class_getName(self.class)); return nil; } return [self pear_loadSplash:arg1 andHandler:arg2]; }
+- (id)pear_loadInterstitialAd:(id)arg1 { if (gInter) { os_log(TweakLog(), "BLOCK interstitial load in %{public}s", class_getName(self.class)); return nil; } return [self pear_loadInterstitialAd:arg1]; }
+- (id)pear_showAd:(id)arg1 toWindow:(id)arg2 bottomView:(id)arg3 { if (gSplash) { os_log(TweakLog(), "BLOCK splash show in %{public}s", class_getName(self.class)); return nil; } return [self pear_showAd:arg1 toWindow:arg2 bottomView:arg3]; }
+- (id)pear_showSplashAdInWindow:(id)arg1 parameter:(id)arg2 { if (gSplash) { os_log(TweakLog(), "BLOCK splash2 show in %{public}s", class_getName(self.class)); return nil; } return [self pear_showSplashAdInWindow:arg1 parameter:arg2]; }
+- (void)pear_onSplashAdShow:(id)arg1 andAdData:(id)arg2 { os_log(TweakLog(), "BLOCK onSplashAdShow in %{public}s", class_getName(self.class)); }
+- (id)pear_loadAd { if (gSplash) { os_log(TweakLog(), "BLOCK splash loadAd in %{public}s", class_getName(self.class)); return nil; } return [self pear_loadAd]; }
+- (id)pear_loadAdWithToken:(id)arg1 { if (gSplash) { os_log(TweakLog(), "BLOCK splash loadAdWithToken in %{public}s", class_getName(self.class)); return nil; } return [self pear_loadAdWithToken:arg1]; }
+- (id)pear_showAdToWindow:(id)arg1 bottomView:(id)arg2 { os_log(TweakLog(), "BLOCK showAdToWindow in %{public}s", class_getName(self.class)); return nil; }
+- (id)pear_loadAdFromServerWithSplashAd:(id)arg1 { if (gSplash) { os_log(TweakLog(), "BLOCK loadAdFromServer in %{public}s", class_getName(self.class)); return nil; } return [self pear_loadAdFromServerWithSplashAd:arg1]; }
+@end
+
+static void HookImp(Class cls, const char *sel, const char *pearSel) {
+    if (!cls) { os_log(TweakLog(), "noclass for %{public}s", sel); return; }
+    Method m = class_getInstanceMethod(cls, sel_registerName(sel));
+    if (!m) {
+        for (Class k = cls; k; k = class_getSuperclass(k)) {
+            unsigned int n = 0; Method *list = class_copyMethodList(k, &n);
+            for (unsigned int i = 0; i < n; i++) {
+                const char *sn = sel_getName(method_getName(list[i]));
+                if (strstr(sn, "plash") || strstr(sn, "anner") || strstr(sn, "nterstitial") || strstr(sn, "loadAd") || strstr(sn, "showAd"))
+                    os_log(TweakLog(), "  %{public}s -> %{public}s", class_getName(k), sn);
+            }
+            free(list);
+        }
+        os_log(TweakLog(), "nomethod %{public}s on %{public}s", sel, class_getName(cls)); return; }
+    Method m2 = class_getInstanceMethod(cls, sel_registerName(pearSel));
+    if (!m2) { os_log(TweakLog(), "nopear %{public}s", pearSel); return; }
+    MSHookMessageEx(cls, sel_registerName(sel), method_getImplementation(m2), NULL);
+    os_log(TweakLog(), "hook %{public}s %{public}s", class_getName(cls), sel);
+}
+
+__attribute__((constructor)) static void TweakInitialize(void) {
+    os_log(TweakLog(), "ApelinLoaded %{public}s in %{public}s", APELIN_BUILD_ID, getprogname());
+    if (strcmp(getprogname(), "创维智慧云") != 0) return;
+    {
+        const char *names[] = {"AdProfBaseAdManager","AdProfBannerManager","AdProfSplashManager","AdProfInterstitialManager","AdProfSplashAd","SPCAdCoordinator","SPCAdPopupGate","SPCAdContainerManager","AdProfBannerView","AdProfSplashViewController", NULL};
+        for (int i = 0; names[i]; i++) {
+            Class k = objc_getClass(names[i]);
+            if (!k) { os_log(TweakLog(), "NOCLASS %{public}s", names[i]); continue; }
+            os_log(TweakLog(), "CLASS %{public}s", names[i]);
+            for (Class c = k; c; c = class_getSuperclass(c)) {
+                unsigned int n = 0; Method *list = class_copyMethodList(c, &n);
+                for (unsigned int j = 0; j < n && j < 80; j++) os_log(TweakLog(), "   %{public}s", sel_getName(method_getName(list[j])));
+                free(list);
+            }
+        }
+    }
+    gBanner = 1; gSplash = 1; gInter = 1; gPopup = 1;
+
+    Class cBannerMgr = objc_getClass("AdProfBannerManager");
+    Class cSplashMgr = objc_getClass("AdProfSplashManager");
+    Class cInterMgr = objc_getClass("AdProfInterstitialManager");
+    Class cSplashAd = objc_getClass("AdProfSplashAd");
+    Class cSplashRoot = objc_getClass("SPCAdCoordinator");
+
+    HookImp(cBannerMgr, "loadBannerAd:", "pear_loadBannerAd:");
+    HookImp(cSplashMgr, "loadSplash:andHandler:", "pear_loadSplash:andHandler:");
+    HookImp(cSplashMgr, "showAd:toWindow:bottomView:", "pear_showAd:toWindow:bottomView:");
+    HookImp(cSplashMgr, "loadAdFromServerWithSplashAd:", "pear_loadAdFromServerWithSplashAd:");
+    HookImp(cSplashAd, "loadAd", "pear_loadAd");
+    HookImp(cSplashAd, "loadAdWithToken:", "pear_loadAdWithToken:");
+    HookImp(cSplashAd, "showAdToWindow:bottomView:", "pear_showAdToWindow:bottomView:");
+    HookImp(cInterMgr, "loadInterstitialAd:", "pear_loadInterstitialAd:");
+    (void)cSplashRoot;
+    os_log(TweakLog(), "hooks installed");
+}
